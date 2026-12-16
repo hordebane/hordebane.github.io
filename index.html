@@ -35,7 +35,10 @@
   .hero .a-idle { background-image: url(hunter_idle.webp); }
   .hero .a-atk { background-image: url(hunter_atk.webp); }
   .hero .a-wolf { background-image: url(wolf_run.webp); }
+  .hero .a-wolf, .hero .a-hurt { transform-origin: 50% 100%; }
+  .hero .a-hurt { background-image: url(wolf_hurt.webp); }
   .hero .a-slash { background-image: url(slash.webp); mix-blend-mode: screen; }
+  .hero .a-spark { background-image: url(hitspark.webp); mix-blend-mode: screen; }
   .hero .band { position: absolute; left: 50%; top: 50%; width: min(118%, 84rem); height: auto; opacity: 0; pointer-events: none; will-change: transform; }
   .hero .ember { position: absolute; bottom: -2rem; width: .3rem; height: .3rem; border-radius: 50%; background: #ffb060; box-shadow: 0 0 .5rem .125rem rgba(255,140,50,.55); opacity: 0; animation: rise linear infinite; }
   .ember:nth-of-type(1) { left: 12%; animation-duration: 11s; animation-delay: 0s; }
@@ -127,9 +130,9 @@
   <div class="shade"></div>
   <i class="ember"></i><i class="ember"></i><i class="ember"></i><i class="ember"></i><i class="ember"></i><i class="ember"></i>
   <div class="scene" role="img" aria-label="猎人走在灰烬峡谷的石路上，两刀斩倒扑来的灰烬狼">
-    <i class="shadow s-wolf"></i><i class="act a-wolf"></i>
+    <i class="shadow s-wolf"></i><i class="act a-wolf"></i><i class="act a-hurt"></i>
     <i class="shadow s-hunter"></i><i class="act a-walk"></i><i class="act a-idle"></i><i class="act a-atk"></i>
-    <i class="act a-slash"></i>
+    <i class="act a-slash"></i><i class="act a-spark"></i>
     <i class="dim"></i>
     <img class="band" src="cutin.webp" alt="" width="2172" height="724">
   </div>
@@ -196,25 +199,27 @@
   </div>
 </footer>
 <script>
-/* 第一屏的小戏：走进来 → 灰烬狼扑出 → 斜带特写 → 两刀 → 狼消散 → 继续走。一轮 LOOP 秒，循环。
+/* 第一屏的小戏：走进来 → 灰烬狼扑出 → 斜带特写 → 第一刀狼吃痛后仰退开 → 第二刀被砍飞消散 → 继续走。一轮 LOOP 秒，循环。
    全部是游戏里的原素材。不震屏、不白闪；系统开了「减少动态」时只摆一个静止画面。 */
 (function () {
   'use strict';
   var hero = document.querySelector('.hero');
   if (!hero) return;
   var q = function (c) { return hero.querySelector(c); };
-  var el = { walk: q('.a-walk'), idle: q('.a-idle'), atk: q('.a-atk'), wolf: q('.a-wolf'), slash: q('.a-slash'),
+  var el = { walk: q('.a-walk'), idle: q('.a-idle'), atk: q('.a-atk'), wolf: q('.a-wolf'), hurt: q('.a-hurt'), slash: q('.a-slash'), spark: q('.a-spark'),
     sh: q('.s-hunter'), sw: q('.s-wolf'), dim: q('.dim'), band: q('.band') };
 
   // 每条序列帧一格的宽高（和游戏的素材表一致），都是 6 格。
-  var FRAME = { walk: [260, 320], idle: [251, 330], atk: [316, 341], wolf: [461, 265], slash: [192, 192] };
+  var FRAME = { walk: [260, 320], idle: [251, 330], atk: [316, 341], wolf: [461, 265], hurt: [461, 287], slash: [192, 192], spark: [192, 192] };
   var FRAMES = 6;
   var LOOP = 10;            // 一轮多少秒
   var HUNTER_H = 0.24;      // 猎人身高占场景高度的比例
   var FEET = 0.262;         // 脚线离场景底边的比例（石路中线）
   var DROP = 0.4;           // 场景比第一屏高时，多出来的部分有多少从底下裁掉（要和样式里 .sky 的 bottom 一致）
   var T = { walkIn: 3, wolfIn: 2.3, wolfStop: 3.2, bandIn: 3.25, bandOut: 4.15,
-    hit1: 4.15, hit2: 4.75, hitLen: 0.5, wolfGone: 5.5, walkOut: 5.7 };
+    hit1: 4.15, hit2: 4.75, hitLen: 0.5, wolfGone: 5.62, walkOut: 5.8 };
+  var IMPACT = 0.18;        // 出刀后多久砍到
+  var HURT_FRAME = 3;       // 吃痛用的那一格：仰头张嘴
 
   var W = 0, H = 0, k = 0, feet = 0;
 
@@ -236,12 +241,12 @@
   function frameAt(seconds, perSecond) { return Math.floor(seconds * perSecond) % FRAMES; }
 
   // 把一个演员放到：中心横坐标 cx、脚踩脚线；显示第 f 格。
-  function place(node, name, cx, f, opacity, flip, lift) {
+  function place(node, name, cx, f, opacity, flip, lift, extra) {
     var w = FRAME[name][0] * k;
     node.style.opacity = opacity;
     if (!opacity) return;
     node.style.backgroundPosition = (f * 100 / (FRAMES - 1)) + '% 0';
-    node.style.transform = 'translate3d(' + (cx - w / 2) + 'px,' + (-(feet + (lift || 0))) + 'px,0)' + (flip ? ' scaleX(-1)' : '');
+    node.style.transform = 'translate3d(' + (cx - w / 2) + 'px,' + (-(feet + (lift || 0))) + 'px,0)' + (flip ? ' scaleX(-1)' : '') + (extra || '');
   }
   function shadow(node, cx, opacity) {
     node.style.opacity = opacity;
@@ -269,24 +274,49 @@
     place(el.atk, 'atk', hx + u * 0.08, f, pose === 'atk' ? 1 : 0);
     shadow(el.sh, hx, 1);
 
-    // 灰烬狼（素材朝右，这里翻过来朝左）
-    var wx = wolfX, wo = 0, wf = 0, sink = 0;
+    // 灰烬狼（素材朝右，这里翻过来朝左）。被砍到时：换成仰头张嘴那一格，身子后仰、往后退，颜色烧亮一下（不是白闪）。
+    var imp1 = T.hit1 + IMPACT, imp2 = T.hit2 + IMPACT;
+    var wx = wolfX, wo = 0, wf = 0, lift = 0, pain = 0, tilt = 0, hurt = false, sparkT = -1;
     if (t >= T.wolfIn && t < T.wolfStop) {
       var p = easeOut((t - T.wolfIn) / (T.wolfStop - T.wolfIn));
       wx = outR + u + (wolfX - outR - u) * p; wo = 1; wf = frameAt(t, 14);
-    } else if (t >= T.wolfStop && t < T.hit2 + 0.2) {
+    } else if (t >= T.wolfStop && t < imp1) {
       wo = 1; wf = frameAt(t, 5) % 2;                      // 压低身子、原地蓄势
-      if (t >= T.hit1 + 0.2) wx = wolfX + u * 0.14 * easeOut((t - T.hit1 - 0.2) / 0.18);   // 第一刀：被砍退半步
-    } else if (t >= T.hit2 + 0.2 && t < T.wolfGone) {
-      var d = (t - T.hit2 - 0.2) / (T.wolfGone - T.hit2 - 0.2);
-      wx = wolfX + u * 0.14 + u * 0.1 * d; wo = 1 - d; sink = -u * 0.06 * d; wf = 1;      // 第二刀：倒下消散
+    } else if (t >= imp1 && t < imp2) {                    // 第一刀：吃痛后仰，退开一大步，再稳住半步
+      var d1 = t - imp1;
+      wo = 1; sparkT = d1;
+      wx = wolfX + u * (0.34 * easeOut(d1 / 0.16) - 0.14 * easeOut((d1 - 0.3) / 0.25));
+      pain = 1 - clamp01(d1 / 0.32); hurt = d1 < 0.3;
+      tilt = 13 * pain; lift = u * 0.05 * Math.sin(Math.PI * clamp01(d1 / 0.3));
+      wf = frameAt(t, 5) % 2;
+    } else if (t >= imp2 && t < T.wolfGone) {              // 第二刀：被砍飞，落地前消散
+      var d2 = t - imp2, n = d2 / (T.wolfGone - imp2);
+      sparkT = d2; hurt = true;
+      wx = wolfX + u * (0.2 + 0.62 * easeOut(n));
+      lift = u * 0.2 * Math.sin(Math.PI * clamp01(n * 1.1));
+      pain = 1 - clamp01(d2 / 0.4); tilt = 13 + 16 * easeOut(n);
+      wo = 1 - clamp01((n - 0.45) / 0.55);
     }
-    place(el.wolf, 'wolf', wx, wf, wo, true, sink);
-    shadow(el.sw, wx, wo);
+    var lean = tilt ? ' rotate(' + (-tilt) + 'deg)' : '';
+    var glow = pain > 0 ? 'brightness(' + (1 + 0.45 * pain) + ') saturate(' + (1 + 1.3 * pain) + ')' : '';
+    place(el.wolf, 'wolf', wx, wf, hurt ? 0 : wo, true, lift, lean);
+    place(el.hurt, 'hurt', wx, HURT_FRAME, hurt ? wo : 0, true, lift, lean);
+    el.wolf.style.filter = glow; el.hurt.style.filter = glow;
+    shadow(el.sw, wx, wo * (1 - 0.5 * clamp01(lift / (u * 0.2))));
+
+    // 命中火花：打在狼的前胸
+    var spo = sparkT >= 0 && sparkT < 0.26 ? 1 : 0;
+    el.spark.style.opacity = spo;
+    if (spo) {
+      var sps = FRAME.spark[0] * k * 1.25;
+      el.spark.style.width = sps + 'px'; el.spark.style.height = sps + 'px';
+      el.spark.style.backgroundPosition = (Math.min(FRAMES - 1, Math.floor(sparkT / 0.26 * FRAMES)) * 100 / (FRAMES - 1)) + '% 0';
+      el.spark.style.transform = 'translate3d(' + (wolfX - u * 0.26 - sps / 2) + 'px,' + (-(feet + u * 0.42 - sps / 2)) + 'px,0)';
+    }
 
     // 刀光：两刀各一道，第二道上下翻转
     var so = 0, sf = 0, second = false;
-    [T.hit1 + 0.18, T.hit2 + 0.18].forEach(function (s0, i) {
+    [imp1 - 0.04, imp2 - 0.04].forEach(function (s0, i) {
       if (t >= s0 && t < s0 + 0.3) { so = 1; sf = Math.min(FRAMES - 1, Math.floor((t - s0) / 0.3 * FRAMES)); second = i === 1; }
     });
     var sw = FRAME.slash[0] * k * 1.5;
